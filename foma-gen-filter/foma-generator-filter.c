@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <pthread.h> // will be removed
+#include <pthread.h>
 #include <unistd.h>
 #include <errno.h>
 #include <stdint.h>
@@ -26,8 +26,43 @@ static char items_path[256] = "generatoritems.txt";
 // Items
 static char items[MAX_ITEMS][MAX_ITEM_LEN];
 static int num_items = 0;
-
-// No thread pool needed
+void idx_to_comb(uint64_t idx, int N, char *out);
+// Thread pool
+typedef struct {
+    int thread_id;
+    uint64_t start_idx;
+    uint64_t end_idx;
+    FILE *out;
+    pthread_mutex_t *out_mutex;
+} thread_job_t;
+// Thread worker: only apply_up
+void *worker(void *arg) {
+    thread_job_t *job = (thread_job_t *)arg;
+    struct fsm *net = fsm_read_binary_file(fst_path);
+    if (!net) {
+        fprintf(stderr, "Thread %d: Error: Failed to load FST from '%s'.\n", job->thread_id, fst_path);
+        pthread_exit(NULL);
+    }
+    struct apply_handle *ah = apply_init(net);
+    if (!ah) {
+        fprintf(stderr, "Thread %d: Error: Failed to create apply handle.\n", job->thread_id);
+        fsm_destroy(net);
+        pthread_exit(NULL);
+    }
+    char input[N*MAX_ITEM_LEN*4+1];
+    for (uint64_t idx = job->start_idx; idx < job->end_idx; ++idx) {
+        idx_to_comb(idx, N, input);
+        char *result_up = apply_up(ah, input);
+        if (result_up) {
+            pthread_mutex_lock(job->out_mutex);
+            fprintf(job->out, "%s -> %s (up)\n", input, result_up);
+            pthread_mutex_unlock(job->out_mutex);
+        }
+    }
+    apply_clear(ah);
+    fsm_destroy(net);
+    pthread_exit(NULL);
+}
 
 // Utility: Read items from file
 int read_items(const char *filename) {
@@ -59,6 +94,8 @@ int read_items(const char *filename) {
 }
 
 // Utility: Generate the idx-th N-long combination as a string (variable-length, UTF-8 safe)
+
+
 void idx_to_comb(uint64_t idx, int N, char *out) {
     char *p = out;
     int comb[MAX_ITEMS];
@@ -131,17 +168,26 @@ int main(int argc, char **argv) {
         exit(1);
     }
     fprintf(stderr, "[DEBUG] Apply handle created.\n");
-    char input[N*MAX_ITEM_LEN*4+1];
-    int debug_count = 0, match_count = 0;
-    for (uint64_t idx = 0; idx < total; ++idx) {
-        idx_to_comb(idx, N, input);
-        char *result_up = apply_up(ah, input);
-        if (result_up) {
-            fprintf(stdout, "%s -> %s (up)\n", input, result_up);
-            match_count++;
+    pthread_t threads[num_threads];
+    thread_job_t jobs[num_threads];
+    pthread_mutex_t out_mutex = PTHREAD_MUTEX_INITIALIZER;
+    FILE *out = stdout;
+    uint64_t idx = 0;
+    while (idx < total) {
+        int active = 0;
+        for (int t = 0; t < num_threads && idx < total; ++t) {
+            jobs[t].thread_id = t;
+            jobs[t].start_idx = idx;
+            uint64_t next = idx + chunk_size;
+            if (next > total) next = total;
+            jobs[t].end_idx = next;
+            jobs[t].out = out;
+            jobs[t].out_mutex = &out_mutex;
+            pthread_create(&threads[t], NULL, worker, &jobs[t]);
+            idx = next;
+            active++;
         }
+        for (int t = 0; t < active; ++t) pthread_join(threads[t], NULL);
     }
-    apply_clear(ah);
-    fsm_destroy(net);
     return 0;
 }

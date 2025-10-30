@@ -232,3 +232,11 @@ foma-gen-filter/
 - **Bash**: For bash version
 
 Both tools are self-contained and require no additional installations beyond the foma library and tools.
+
+gcc -O2 -I../foma -o foma-generator-filter foma-generator-filter.c -L../foma -lfoma -lpthread
+
+DYLD_LIBRARY_PATH=../foma  ./foma-generator-filter -f model.foma -n 3 -i generatoritems.txt -t 4 -c 10000
+
+LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8  DYLD_LIBRARY_PATH=../foma ./foma-generator-filter -f hunfnnum.fst -n 3 -i generatoritems.txt -t 4 -c 1000000000
+export   DYLD_LIBRARY_PATH=../foma 
+time ./foma-generator-filter -f hunfnnum.fst -n 4 -i generatoritems.txt -c 1000000000 > genc4.txt

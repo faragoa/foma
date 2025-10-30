@@ -17,3 +17,5 @@ Makefile
 *.pc
 *.cmake
 CMake*
+data/
+simpledata/

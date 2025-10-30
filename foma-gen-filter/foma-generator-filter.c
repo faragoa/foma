@@ -117,34 +117,29 @@ int main(int argc, char **argv) {
         fprintf(stderr, "Error: No combinations to process (check N and items).\n");
         exit(1);
     }
+    fprintf(stderr, "[DEBUG] Instantiating libfoma and loading FST from '%s'...\n", fst_path);
     struct fsm *net = fsm_read_binary_file(fst_path);
     if (!net) {
         fprintf(stderr, "Error: Failed to load FST from '%s'.\n", fst_path);
         exit(1);
     }
+    fprintf(stderr, "[DEBUG] FST loaded successfully from '%s'.\n", fst_path);
     struct apply_handle *ah = apply_init(net);
     if (!ah) {
         fprintf(stderr, "Error: Failed to create apply handle.\n");
         fsm_destroy(net);
         exit(1);
     }
+    fprintf(stderr, "[DEBUG] Apply handle created.\n");
     char input[N*MAX_ITEM_LEN*4+1];
     int debug_count = 0, match_count = 0;
     for (uint64_t idx = 0; idx < total; ++idx) {
         idx_to_comb(idx, N, input);
-        char *result = apply_down(ah, input);
-        char *result_up = NULL;
-        if (result) {
-            fprintf(stdout, "%s -> %s\n", input, result);
+        char *result_up = apply_up(ah, input);
+        if (result_up) {
+            fprintf(stdout, "%s -> %s (up)\n", input, result_up);
             match_count++;
-        } else {
-            result_up = apply_up(ah, input);
-            if (result_up) {
-                fprintf(stdout, "%s -> %s (up)\n", input, result_up);
-                match_count++;
-            }
         }
-    // Do not free result/result_up; fomalib manages the memory (see foma_filter.c)
     }
     apply_clear(ah);
     fsm_destroy(net);
